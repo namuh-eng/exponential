@@ -43,44 +43,18 @@ publishes or to verify packaging without releasing. For normal releases, use
 
 # GitHub Actions — deploy
 
-`deploy.yml` ships `exponential` to ECS Fargate. Push-to-`main` deploys use the
-Mac mini self-hosted runner, and manual runs can use a GitHub-hosted OIDC
-fallback. Runner-down recovery lives in
-[docs/deploy-runner-recovery.md](../../docs/deploy-runner-recovery.md).
+`deploy.yml` ships `exponential` to ECS Fargate. It runs only when a maintainer
+selects **Actions → Deploy → Run workflow**. Pushes to `main` do not trigger
+production deployments.
 
-Triggers:
-
-- **Push to `main`** affecting `apps/**`, `packages/**`, `infra/**`, or any of
-  the deploy scripts → automatic deploy
-- **Manual `workflow_dispatch`** with a deploy lane selector and optional
-  toggles to skip smoke / autoscaling
-
-The runner uses the host's AWS credentials (same as a local laptop deploy
-would). The GitHub-hosted fallback assumes `AWS_DEPLOY_ROLE_ARN` through OIDC
-only when selected manually.
+The job runs on GitHub-hosted Ubuntu and assumes `AWS_DEPLOY_ROLE_ARN` through
+GitHub OIDC. Leave the smoke test and autoscaling enabled unless you
+intentionally need to skip one.
 
 ## One-time setup
 
-### 1. Register the runner label
-
-On the Mac mini, add `exponential-deploy` to the existing runner's labels.
-If the runner config lives at
-`~/actions-runner/.runner` (or wherever you have it for opensend /
-forever-agent), edit the labels and restart the launchd service. For a
-brand-new runner: when running `./config.sh`, set
-`--labels self-hosted,exponential-deploy`.
-
-### 2. Pre-stage Docker config
-
-The deploy step assumes `~/.docker-actions/config.json` exists with an empty
-`auths` object (same as the other repos):
-
-```sh
-mkdir -p ~/.docker-actions
-printf '{"auths":{}}\n' > ~/.docker-actions/config.json
-```
-
-### 3. Populate GitHub repository variables
+Set the repository variable `AWS_DEPLOY_ROLE_ARN` to an IAM role that trusts
+GitHub's OIDC provider for this repository and the ref you deploy from.
 
 These are **infrastructure identifiers**, not secrets. Set them under
 **Settings → Secrets and variables → Actions → Variables** (the "Variables"
@@ -102,6 +76,9 @@ running `scripts/prepare-ecs-deploy-env.sh`.
 | `GOOGLE_CLIENT_SECRET_SECRET_ARN` | Secrets Manager ARN                                                  |
 | `METRICS_TOKEN_SECRET_ARN`        | Secrets Manager ARN for the RED metrics token                        |
 | `STRIPE_WEBHOOK_SIGNING_SECRET_SECRET_ARN` | Secrets Manager ARN for Stripe webhook signatures           |
+| `STRIPE_SECRET_KEY_SECRET_ARN`    | Secrets Manager ARN for the Stripe API key                            |
+| `STRIPE_CLOUD_TEAM_PRICE_ID`      | Stripe Team price ID                                                  |
+| `STRIPE_CLOUD_BUSINESS_PRICE_ID`  | Stripe Business price ID                                              |
 | `PUBLIC_BASE_URL`                 | `https://<your-domain>` (or `http://<alb-dns>`)                      |
 | `PRIV_SUBNET_A`, `PRIV_SUBNET_B`  | Private subnet IDs                                                   |
 | `APP_SG`                          | App security group ID                                                |
@@ -110,11 +87,9 @@ running `scripts/prepare-ecs-deploy-env.sh`.
 | `WEB_TG_ARN`                      | Web target-group ARN                                                 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`     | Optional                                                             |
 | `EXPONENTIAL_TRUSTED_PROXIES`     | Optional                                                             |
-| `AWS_DEPLOY_ROLE_ARN`             | Required only for the manual `github-hosted-oidc` fallback lane      |
+| `AWS_DEPLOY_ROLE_ARN`             | Required IAM role for GitHub OIDC                                    |
 
-If the runner precheck cannot read repository self-hosted runner status with
-the default workflow token, set Actions secret `GH_RUNNER_STATUS_TOKEN` to a
-fine-grained token with repository **Administration: read** permission.
+Set all four Stripe variables together, or leave all four unset.
 
 Copy values straight from your local `.env`. Example one-liner to read them
 out of `.env` for paste-in (run on your laptop):
@@ -124,7 +99,8 @@ for k in AWS_REGION APP_NAME ECS_EXECUTION_ROLE_ARN ECS_TASK_ROLE_ARN \
          DATABASE_URL_SECRET_ARN REDIS_URL_SECRET_ARN \
          SESSION_SECRET_SECRET_ARN PROVIDER_CREDENTIAL_ENCRYPTION_KEY_SECRET_ARN \
          PROVIDER_CREDENTIAL_ENCRYPTION_KEY_ID METRICS_TOKEN_SECRET_ARN \
-         STRIPE_WEBHOOK_SIGNING_SECRET_SECRET_ARN \
+         STRIPE_WEBHOOK_SIGNING_SECRET_SECRET_ARN STRIPE_SECRET_KEY_SECRET_ARN \
+         STRIPE_CLOUD_TEAM_PRICE_ID STRIPE_CLOUD_BUSINESS_PRICE_ID \
          GOOGLE_CLIENT_ID_SECRET_ARN GOOGLE_CLIENT_SECRET_SECRET_ARN \
          PUBLIC_BASE_URL PRIV_SUBNET_A PRIV_SUBNET_B APP_SG ALB_SG \
          API_TG_ARN WEB_TG_ARN OTEL_EXPORTER_OTLP_ENDPOINT \
@@ -148,27 +124,8 @@ mirrored into production accidentally. Set `SYNC_DEPLOY_SECRET_VALUES=true`
 only when you intentionally want to overwrite the backing Secrets Manager
 values from the current shell environment.
 
-### 4. First deploy
+## Troubleshooting
 
-Manual trigger from the Actions tab → "Deploy" → "Run workflow". Keep
-**Deploy lane** set to `self-hosted` for the normal path. After it succeeds,
-every push to `main` that touches a path listed at the top of `deploy.yml` will
-auto-deploy.
-
-If the self-hosted runner is offline, select **Deploy lane** =
-`github-hosted-oidc`. That fallback uses GitHub-hosted Linux, assumes
-`AWS_DEPLOY_ROLE_ARN`, and runs the same `scripts/deploy-ecs.sh` path. See the
-runner-down procedure in
-[docs/deploy-runner-recovery.md](../../docs/deploy-runner-recovery.md).
-
-## Local break-glass
-
-`make deploy` still works exactly as before — directly against the laptop's
-AWS credentials. Use it when:
-
-- The runner host is offline
-- You need to deploy a non-`main` branch (be careful)
-- You're debugging the deploy script itself
-
-The 1Password / `.env` setup feeds the local path; the workflow does not
-read `.env` at all (everything comes from `vars.*`).
+See the [deploy recovery runbook](../../docs/deploy-runner-recovery.md) for
+GitHub Actions and OIDC troubleshooting, or to deploy locally with `make deploy`.
+The workflow reads its configuration from repository variables, not `.env`.
