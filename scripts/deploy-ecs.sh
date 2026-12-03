@@ -108,10 +108,7 @@ ensure_app_ingress 7016 "$ALB_SG"
 ensure_app_ingress 7016 "$APP_SG"
 
 if [ -z "${DEPLOY_SKIP_ECR_LOGIN:-}" ]; then
-  # Local break-glass path: laptop docker has a working keychain.
-  # CI path sets DEPLOY_SKIP_ECR_LOGIN=1 and configures a credHelper instead,
-  # because docker login under launchd can't unlock the macOS keychain to
-  # persist credentials (errSecInteractionNotAllowed).
+  # Skip only when Docker already has an ECR credential helper configured.
   aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
 fi
 

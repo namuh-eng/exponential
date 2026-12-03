@@ -42,34 +42,20 @@ for (const expected of [
 
 const workflow = readFileSync(".github/workflows/deploy.yml", "utf8");
 for (const expected of [
-  "deploy_lane",
-  "github-hosted-oidc",
-  "precheck-self-hosted-runner",
-  "node scripts/check-github-runner.mjs",
-  "GH_RUNNER_STATUS_TOKEN",
-  "docs/deploy-runner-recovery.md",
-  "runs-on: [self-hosted, exponential-deploy]",
-  "deploy-cloud-fallback",
+  "workflow_dispatch:",
+  "runs-on: ubuntu-latest",
   "id-token: write",
   "aws-actions/configure-aws-credentials@v4",
   "AWS_DEPLOY_ROLE_ARN",
+  "bash scripts/deploy-ecs.sh",
 ]) {
   if (!workflow.includes(expected)) {
-    throw new Error(`deploy.yml missing runner resilience marker: ${expected}`);
+    throw new Error(`deploy.yml missing hosted deploy marker: ${expected}`);
   }
 }
 
-const runnerCheck = readFileSync("scripts/check-github-runner.mjs", "utf8");
-for (const expected of [
-  "/actions/runners",
-  "REQUIRED_RUNNER_LABELS",
-  "exponential-deploy",
-  "deploy_lane=github-hosted-oidc",
-  "local break-glass deploy",
-]) {
-  if (!runnerCheck.includes(expected)) {
-    throw new Error(`check-github-runner.mjs missing ${expected}`);
-  }
+if (/^ {2}push:|self-hosted|deploy_lane/m.test(workflow)) {
+  throw new Error("deploy.yml must use only manual GitHub-hosted deploys");
 }
 
 const deployReadme = readFileSync(".github/workflows/README.md", "utf8");
